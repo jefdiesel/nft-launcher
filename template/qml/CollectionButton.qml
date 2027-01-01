@@ -7,8 +7,9 @@ Rectangle {
     property string label: ""
     property bool strong: false
     property bool live: true
+    property bool tight: false      // on a narrow window
     signal chosen()
-    implicitWidth: words.implicitWidth + 32
+    implicitWidth: words.implicitWidth + (tight ? 18 : 32)
     implicitHeight: action.look.px(42)
     radius: 6
     color: strong && live ? (area.containsMouse ? Qt.lighter(action.look.brass, 1.08) : action.look.brass) : (area.containsMouse && live ? action.look.raised : "transparent")
@@ -26,7 +27,7 @@ Rectangle {
         textFormat: Text.PlainText
         text: action.label
         color: action.strong && action.live ? action.look.slate : action.look.ink
-        font.family: action.look.sans; font.pixelSize: action.look.px(17); font.weight: Font.DemiBold
+        font.family: action.look.sans; font.pixelSize: action.look.px(16); font.weight: Font.DemiBold
     }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; enabled: action.live; cursorShape: Qt.PointingHandCursor; onClicked: action.chosen() }
 }

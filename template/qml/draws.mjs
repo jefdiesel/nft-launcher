@@ -47,6 +47,17 @@ export function redrawn(claims, order) {
     return { claims: out, was: was, now: now }
 }
 
+/// `claims` with the remembered ones, each with the piece it has now. `kept`: [[number, holding]].
+export function withKept(claims, kept, order) {
+    var out = claims.slice()
+    for (var i = 0; i < kept.length; i++) {
+        var n = kept[i][0], known = false
+        for (var j = 0; j < out.length; j++) if (out[j][0] === n) known = true
+        if (!known && n > 0 && n <= order.length && order[n - 1] >= 0) out.push([n, order[n - 1]])
+    }
+    return out
+}
+
 /// From ROW: the piece, or -1 while it isn't drawn.
 export function drawnRow(answer, copies) {
     return answer && answer.ok === true && answer.state === "drawn" ? rowOf(answer.row, copies) : -1

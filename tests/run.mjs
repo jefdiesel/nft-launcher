@@ -303,6 +303,26 @@ test('every claim has words of its own that the mint program takes', () => {
   assert.equal(seen.size, 2000);
   assert.match(L.claimText('夜', Math.random), /^claim [a-z]{8} [a-z]{8}$/);
 });
+test('claims are remembered with the piece they have now, and only while they are held', () => {
+  const kept = [[2, 'a'], [3, 'b'], [9, 'c'], [0, 'd']], order = [879, 939, 48, -1];
+  assert.deepEqual(D.withKept([[3, 48]], kept, order), [[3, 48], [2, 939]]);
+  assert.deepEqual(D.withKept([], [[4, 'x']], order), []);           // not drawn yet
+  const view = (b) => ({ ok: true, result: { data: { actor_states: b ? { [L.NFT_PROGRAM]: b } : {} } } });
+  const copy = (owned) => [2, ...Array(32).fill(7), owned];
+  assert.equal(L.stillHeld(view(copy(1))), true);
+  assert.equal(L.stillHeld(view(copy(0))), false);
+  assert.equal(L.stillHeld(view(null)), false);
+  for (const lost of [null, { ok: false }, { ok: true }, { ok: true, result: {} }]) assert.equal(L.stillHeld(lost), null);
+  assert.equal(L.mintAnswer({ ok: true, data: { state: 'landed', number: 7, holding: 'H' } }).holding, 'H');
+});
+test('pictures in the grid keep whole pixels', () => {
+  const art = { width: 32, height: 32 };
+  assert.equal(L.thumbSize(120, art, 1), 96);
+  assert.equal(L.thumbSize(120, art, 2), 112);
+  assert.equal(L.thumbSize(20, art, 1), 32);                         // never less than one pixel each
+  assert.equal(L.thumbSize(120.7, { width: 800, height: 600 }, 2), 120);
+  assert.equal(L.thumbSize(120, null, 1), 120);
+});
 test('what Logos Pioneers answers becomes a state', () => {
   const st = (a, b, c) => L.mintAnswer(a, b, c).state;
   assert.deepEqual(L.mintAnswer({ ok: true, data: { state: 'landed', number: 7 } }), { state: 'landed', number: 7, message: 'It’s yours: number 7.' });

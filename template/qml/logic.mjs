@@ -3,6 +3,7 @@
 // this: no BigInt, no optional chaining, no arrow functions, no spread, no generators, no sort.
 
 export var MINT_PROGRAM = "A87cJcWrp5w4t5ttMogoz6b43TKdTnFGgcBfnAeUAjj2"
+export var NFT_PROGRAM = "DCRRy1brERFcJyHeUXHi84MLrwBB2gxM53kuT9Wxmw6w"    // keeps who holds which copy
 export var MINT_INTENT = "lez.nft.mint"
 export var PIONEERS_LIST = "https://logos-names.wrapit.workers.dev/basecamp/logos-repo.json"
 
@@ -90,6 +91,7 @@ export function mintAnswer(a, b, c) {
     if (state === "landed") {
         var won = { state: "landed", number: n, message: n > 0 ? "It’s yours: number " + formatNumber(n) + "." : "It’s yours." }
         if (typeof data.row === "number") won.row = data.row
+        if (typeof data.holding === "string") won.holding = data.holding
         return won
     }
     if (state === "working") return { state: "working", number: 0, message: said !== "" ? said : "Sent, not confirmed yet. It shows in Logos Pioneers, under Collections, once it is in a block." }
@@ -149,4 +151,19 @@ export function shownPieces(newest, minted, drawn, mine, copies) {
     if (drawn) for (i = 0; i < newest.length; i++) add(newest[i])
     else for (i = Math.min(minted, copies) - 1; i >= 0; i--) add(i)
     return out
+}
+
+/// Whether an account still holds its copy, from its state under the NFT program; null: not known.
+export function stillHeld(answer) {
+    if (!answer || answer.ok !== true || !answer.result || !answer.result.data) return null
+    var b = viewBytes(answer.result, NFT_PROGRAM)
+    return b !== null && b.length === 34 && b[33] === 1
+}
+
+/// The side of a square for `item` in `room`: each pixel of small art the same whole number of
+/// the screen's pixels, so it stays sharp.
+export function thumbSize(room, item, density) {
+    var side = item ? Math.max(item.width, item.height) : 0
+    if (side < 1 || side > 128) return Math.floor(room)
+    return Math.round(Math.max(1, Math.floor(room * density / side)) / density * side)
 }

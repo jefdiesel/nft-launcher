@@ -69,7 +69,7 @@ All of it goes on chain as one PNG, 1 MB at most: a cover, with the parts and th
 
 ## What people get
 
-Your app shows the collection, what is claimed, and each picture with its traits and how many share them. **Mint** opens the [Logos Pioneers](https://github.com/jefdiesel/lp0001-nft-gate) app, where the person approves and pays the network fee. Your app never holds keys. People need Logos Pioneers 0.10.4 or newer, and 0.12.0 or newer for a generative collection; the app tells them how to get it.
+Your app shows the claimed ones as small pictures, newest first, each with its number. A press opens one large, with its traits and how many share them. The ones claimed from that app are marked as yours, for as long as the person holds them. **Mint** opens the [Logos Pioneers](https://github.com/jefdiesel/lp0001-nft-gate) app, where the person approves and pays the network fee. Your app never holds keys. People need Logos Pioneers 0.10.4 or newer, and 0.12.0 or newer for a generative collection; the app tells them how to get it.
 
 ## Good to know
 

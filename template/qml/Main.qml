@@ -1,6 +1,7 @@
 // An NFT collection. Made with nft-launcher: the words, pictures and traits are in data.mjs.
 // Logos Pioneers does the minting: this app asks it, holds no keys and sends nothing itself.
 import QtQuick
+import QtQuick.Window
 import "logic.mjs" as Logic
 import "draws.mjs" as Draws
 import "share.mjs" as Share
@@ -26,11 +27,18 @@ Item {
     property var taken: []              // for each piece, whether a copy has it
     property var newest: []             // those pieces, last minted first
     property var claims: []             // [number, piece] of each one minted here
-    readonly property var mineRows: claims.map(function (c) { return c[1] })
+    property var order: []              // the piece of each claim, in the order they were claimed
+    property var kept: []               // [number, holding] of each one claimed here, also before today
+    property var gone: []               // those numbers whose holding is empty now: sent to somebody else
+    readonly property var ownNumbers: mine.concat(kept.map(function (k) { return k[0] })).filter(function (n) { return root.gone.indexOf(n) < 0 })
+    readonly property var mineRows: claims.filter(function (c) { return root.gone.indexOf(c[0]) < 0 }).map(function (c) { return c[1] })
     property int watch: 0               // looks left at the usual moment for a claim's block to be replaced
     property string again: ""           // said when a piece was drawn again
     // What the grid shows: the claimed ones only.
     readonly property var shown: series ? Logic.shownPieces(newest, minted, drawn, drawn ? mineRows : mine.map(function (n) { return n - 1 }), items.length) : []
+    readonly property var owned: shown.filter(function (row) { return root.yoursAt(row) })
+    property bool onlyOwned: false
+    readonly property var listed: onlyOwned && owned.length > 0 ? owned : shown
     property var drawing: []            // copies minted here whose piece isn't known yet
     property int looks: 0               // how often that was looked up
     property int got: -1                // the piece just minted, while it is shown
@@ -59,6 +67,26 @@ Item {
             })
         } catch (e) { }
     }
+    /// A claim made here is remembered, so it still shows as yours the next time.
+    function remember(number, holding) {
+        if (number <= 0) return
+        kept = kept.filter(function (k) { return k[0] !== number }).concat([[number, holding]])
+        if (memory.item) memory.item.keep(collection.config, number, holding)
+    }
+    /// Asks the chain whether the remembered ones are still held. No answer changes nothing.
+    function checkKept() {
+        if (!bridge || !bridge.callModuleAsync) return
+        kept.forEach(function (k) {
+            if (k[1] === "") return
+            try {
+                bridge.callModuleAsync("logos_pioneers_core", "read", ["getAccountView", JSON.stringify([{ account_id: k[1], program_account_id: Logic.NFT_PROGRAM }])], function (reply) {
+                    var held = Logic.stillHeld(Logic.answerOf(reply))
+                    if (held === null || held === (root.gone.indexOf(k[0]) < 0)) return
+                    root.gone = held ? root.gone.filter(function (n) { return n !== k[0] }) : root.gone.concat([k[0]])
+                })
+            } catch (e) { }
+        })
+    }
     /// How many are claimed and which pieces they are.
     function readDraws() {
         try {
@@ -69,6 +97,8 @@ Item {
                 root.taken = found.taken
                 root.newest = found.newest
                 root.sure = found.sure
+                root.order = found.order
+                root.claims = Draws.withKept(root.claims, root.kept, found.order)
                 root.follow(Draws.redrawn(root.claims, found.order))
                 root.minted = Math.max(found.minted, Math.max.apply(null, [0].concat(root.mine)))
             })
@@ -98,7 +128,7 @@ Item {
         } catch (e) { }
     }
     function reveal(number, row) {
-        claims = claims.concat([[number, row]])
+        claims = claims.filter(function (c) { return c[0] !== number }).concat([[number, row]])
         watch = 40
         got = row
         open = row
@@ -128,6 +158,7 @@ Item {
             root.asking = false
             var got = Logic.mintAnswer(a, b, c)
             root.pioneersMissing = got.state === "missing"
+            if (got.state === "landed") root.remember(got.number, got.holding || "")
             if (root.drawn && got.state === "landed") {
                 root.landed(got.number, Draws.rowOf(got.row, root.items.length))
                 return root.readCount()
@@ -146,7 +177,7 @@ Item {
         } catch (e) { answered(false, null, "unavailable") }
     }
     function say(text, kind) { note = text; noteKind = kind }
-    function yoursAt(row) { return drawn ? mineRows.indexOf(row) >= 0 : mine.indexOf(row + 1) >= 0 }
+    function yoursAt(row) { return drawn ? mineRows.indexOf(row) >= 0 : ownNumbers.indexOf(row + 1) >= 0 }
     /// Download, Share on X or Share on Somewhere for the piece shown.
     function share(how) {
         if (doing !== "" || open < 0) return
@@ -187,12 +218,18 @@ Item {
             }, 60000)
         } catch (e) { told(Share.said(null)) }
     }
+    readonly property int at: listed.indexOf(open)      // where the open one is in the grid
     function step(by) {
-        if (open < 0 || shown.length === 0) return
-        open = shown[(Math.max(0, shown.indexOf(open)) + by + shown.length) % shown.length]
+        if (open >= 0 && at >= 0 && at + by >= 0 && at + by < listed.length) open = listed[at + by]
     }
 
-    Component.onCompleted: readCount()
+    Loader { id: memory; source: "CollectionMemory.qml" }
+    Component.onCompleted: {
+        if (memory.item) kept = memory.item.load(collection.config)
+        readCount()
+        checkKept()
+    }
+    Timer { interval: 60000; running: root.visible && root.kept.length > 0; repeat: true; onTriggered: root.checkKept() }
     Timer {
         interval: root.reading ? 5000 : root.watch > 0 ? 15000 : 60000
         running: root.visible; repeat: true
@@ -222,10 +259,11 @@ Item {
                 look: skin
                 strong: true
                 live: !root.asking && !root.soldOut
-                label: root.soldOut ? "All claimed" : root.asking ? "Waiting for Logos Pioneers…" : root.mine.length > 0 ? "Mint another" : "Mint for free"
+                label: root.soldOut ? "All claimed" : root.asking ? "Waiting for Logos Pioneers…" : root.ownNumbers.length > 0 ? "Mint another" : "Mint for free"
                 onChosen: root.mint()
             }
             Text {
+                visible: !root.series
                 height: skin.px(42); verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
                 text: root.minted < 0 ? Logic.formatNumber(root.collection.copies) + (root.collection.copies === 1 ? " copy" : " copies")
@@ -268,25 +306,24 @@ Item {
     component Traits: Column {
         id: traits
         property var item: null
-        spacing: 0
         Repeater {
             model: traits.item ? Logic.traitRows(traits.item, root.items) : []
-            Column {
+            Item {
+                id: line
                 width: traits.width
-                spacing: 2
-                topPadding: 10; bottomPadding: 10
-                Text { width: parent.width; textFormat: Text.PlainText; text: modelData.name; color: skin.dim; font.family: skin.sans; font.pixelSize: skin.px(14); wrapMode: Text.Wrap }
-                Item {
-                    width: parent.width; height: Math.max(value.height, share.height)
-                    Text { id: value; width: parent.width - share.width - 12; textFormat: Text.PlainText; text: modelData.value; color: skin.ink; font.family: skin.sans; font.pixelSize: skin.px(17); font.weight: Font.Medium; wrapMode: Text.Wrap }
-                    Text { id: share; anchors.right: parent.right; textFormat: Text.PlainText; text: modelData.share; color: skin.dim; font.family: skin.sans; font.pixelSize: skin.px(14) }
-                }
-                Rectangle { width: parent.width; height: 1; color: skin.line }
+                height: Math.max(name.implicitHeight, value.implicitHeight) + 12
+                Accessible.role: Accessible.StaticText
+                Accessible.name: modelData.name + ": " + modelData.value + ", " + modelData.share
+                Rectangle { visible: index > 0; width: parent.width; height: 1; color: skin.line }
+                Text { id: name; y: 6; width: Math.min(line.width * 0.34, skin.px(150)); textFormat: Text.PlainText; text: modelData.name; color: skin.dim; font.family: skin.sans; font.pixelSize: skin.px(15); wrapMode: Text.Wrap }
+                Text { id: value; x: name.width + 12; y: 6; width: line.width - x - share.implicitWidth - 12; textFormat: Text.PlainText; text: modelData.value; color: skin.ink; font.family: skin.sans; font.pixelSize: skin.px(15); font.weight: Font.Medium; wrapMode: Text.Wrap }
+                Text { id: share; y: 6; anchors.right: parent.right; textFormat: Text.PlainText; text: modelData.share; color: skin.dim; font.family: skin.sans; font.pixelSize: skin.px(15) }
             }
         }
     }
 
     // ── A series: the grid ──────────────────────────────────────────────
+    // Small pictures, close together: as many as fit, and the rest of the width stays empty.
     GridView {
         id: grid
         objectName: "grid"
@@ -295,15 +332,17 @@ Item {
         anchors.leftMargin: root.edge; anchors.rightMargin: root.edge - gap
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        readonly property int gap: 14
-        readonly property int across: Math.max(2, Math.floor(width / skin.px(190)))
-        cellWidth: Math.floor(width / across)
-        cellHeight: cellWidth - gap + skin.px(54)
+        readonly property int gap: 8
+        readonly property real room: width - gap
+        readonly property int thumb: Logic.thumbSize(room < 460 ? Math.floor((room - gap * 2) / 3) : 120, root.items.length ? root.items[0] : null, Screen.devicePixelRatio || 1)
+        readonly property int across: Math.max(1, Math.floor(width / (thumb + gap)))
+        cellWidth: thumb + gap
+        cellHeight: thumb + gap
         cacheBuffer: 400
-        model: root.shown.length
+        model: root.listed.length
         header: Column {
-            width: grid.width - grid.gap
-            topPadding: root.edge; bottomPadding: 26
+            width: grid.room
+            topPadding: root.edge; bottomPadding: 16
             // A message makes the top taller: stay at the top if that is where the person is.
             property real was: height
             onHeightChanged: {
@@ -311,46 +350,75 @@ Item {
                 was = height
             }
             Head { width: parent.width }
-            Text {
-                objectName: "claimedLine"
-                topPadding: 26
-                width: Math.min(parent.width, skin.px(680))
-                textFormat: Text.PlainText
-                text: root.shown.length > 0 ? "Claimed so far, newest first" : root.minted === 0 ? "None claimed yet. Yours can be the first."
-                    : "The claimed ones show here. Logos Pioneers reads them from the chain."
-                color: root.shown.length > 0 ? skin.ink : skin.dim
-                font.family: skin.sans; font.pixelSize: skin.px(root.shown.length > 0 ? 18 : 16); wrapMode: Text.Wrap
+            Column {
+                width: Math.min(parent.width, Math.max(grid.across * grid.cellWidth - grid.gap, 280))
+                topPadding: 28
+                spacing: 12
+                Item {
+                    width: parent.width
+                    height: Math.max(heading.implicitHeight, refresh.height)
+                    Text {
+                        id: heading
+                        objectName: "claimedLine"
+                        anchors.left: parent.left; anchors.right: refresh.left; anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
+                        text: root.minted < 0 ? "Claimed" : Logic.formatNumber(root.minted) + " of " + Logic.formatNumber(root.collection.copies) + " claimed"
+                        color: skin.ink; font.family: skin.sans; font.pixelSize: skin.px(grid.room < 460 ? 21 : 24); font.weight: Font.DemiBold; wrapMode: Text.Wrap
+                    }
+                    CollectionButton {
+                        id: refresh
+                        objectName: "refreshButton"
+                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        look: skin
+                        live: !root.reading
+                        label: root.reading ? "Reading…" : "Refresh"
+                        onChosen: { if (root.drawn) root.reading = true; root.readCount(); root.checkKept(); settle.restart() }
+                        // No answer at all: the button comes back.
+                        Timer { id: settle; interval: 15000; onTriggered: root.reading = false }
+                    }
+                }
+                Rectangle {
+                    width: parent.width; height: 4; radius: 2
+                    color: skin.raised
+                    Rectangle { height: parent.height; radius: 2; color: skin.brass; width: root.minted <= 0 ? 0 : Math.max(6, Math.min(parent.width, Math.round(parent.width * root.minted / root.collection.copies))) }
+                }
+                Row {
+                    visible: root.owned.length > 0
+                    spacing: 6
+                    CollectionButton { objectName: "allButton"; look: skin; strong: !root.onlyOwned; label: "All"; onChosen: root.onlyOwned = false }
+                    CollectionButton { objectName: "yoursButton"; look: skin; strong: root.onlyOwned; label: "Yours"; onChosen: root.onlyOwned = true }
+                }
+                Text {
+                    objectName: "gridNote"
+                    readonly property int behind: root.minted - root.shown.length
+                    visible: text !== ""
+                    width: parent.width
+                    textFormat: Text.PlainText
+                    text: root.minted === 0 ? "None claimed yet. Yours can be the first." : root.minted < 0 ? "The claimed ones show here. Logos Pioneers reads them from the chain."
+                        : behind <= 0 ? "" : behind === 1 ? "1 more was just claimed. It shows here in a few minutes." : Logic.formatNumber(behind) + " more were just claimed. They show here in a few minutes."
+                    color: skin.dim; font.family: skin.sans; font.pixelSize: skin.px(15); wrapMode: Text.Wrap
+                }
             }
         }
-        footer: Item { width: 1; height: root.edge }
+        footer: Item { width: 1; height: root.edge - grid.gap }
         delegate: Item {
             id: cell
             required property int index
-            readonly property int row: index < root.shown.length ? root.shown[index] : 0
-            readonly property var it: root.items[row]
-            readonly property bool yours: root.drawn ? root.mineRows.indexOf(row) >= 0 : root.mine.indexOf(row + 1) >= 0
-            width: grid.cellWidth - grid.gap
-            height: grid.cellHeight
-            activeFocusOnTab: true
-            Accessible.role: Accessible.Button
-            Accessible.name: it.name
-            Keys.onReturnPressed: root.open = cell.row
-            Keys.onSpacePressed: root.open = cell.row
-            onActiveFocusChanged: if (activeFocus) grid.positionViewAtIndex(index, GridView.Contain)
-            Rectangle {
-                id: frame
-                width: parent.width; height: width
-                radius: 6
-                color: skin.raised
-                border.width: cell.activeFocus ? 2 : cellArea.containsMouse ? 1 : 0
-                border.color: cell.activeFocus ? skin.brass : skin.dim
-                CollectionPicture { anchors.fill: parent; anchors.margins: 6; look: skin; item: cell.it; most: 480 }
+            readonly property int row: index < root.listed.length ? root.listed[index] : 0
+            width: grid.cellWidth; height: grid.cellHeight
+            CollectionThumb {
+                width: grid.thumb; height: grid.thumb
+                look: skin
+                item: root.items[cell.row]
+                number: cell.row + 1
+                yours: root.yoursAt(cell.row)
+                onChosen: root.open = cell.row
+                onActiveFocusChanged: if (activeFocus) grid.positionViewAtIndex(cell.index, GridView.Contain)
             }
-            Text { id: cellName; anchors.top: frame.bottom; anchors.topMargin: 7; width: parent.width; textFormat: Text.PlainText; text: cell.it.name; elide: Text.ElideRight; color: skin.ink; font.family: skin.sans; font.pixelSize: skin.px(15); font.weight: Font.Medium }
-            Text { anchors.top: cellName.bottom; width: parent.width; textFormat: Text.PlainText; text: cell.yours ? "Yours" : ""; color: cell.yours ? skin.good : skin.dim; font.family: skin.sans; font.pixelSize: skin.px(14) }
-            MouseArea { id: cellArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.open = cell.row }
         }
     }
+    CollectionScrollBar { visible: grid.visible && needed; target: grid; thumbColor: skin.dim }
 
     // ── One item of a series, or the one picture of an edition ──────────
     Flickable {
@@ -369,28 +437,35 @@ Item {
             x: root.edge; y: root.edge
             width: page.width - root.edge * 2
             height: Math.max(large.y + large.height, side.y + side.height)
-            Flow {
+            Item {
                 id: nav
                 visible: root.series
                 width: parent.width
-                height: visible ? implicitHeight : 0
-                spacing: 10
-                CollectionButton { objectName: "backButton"; look: skin; label: "‹  Back"; onChosen: root.open = -1 }
-                CollectionButton { look: skin; label: "Previous"; live: root.shown.length > 1; onChosen: root.step(-1) }
-                CollectionButton { look: skin; label: "Next"; live: root.shown.length > 1; onChosen: root.step(1) }
+                height: visible ? skin.px(42) : 0
+                readonly property bool tight: width < 460
+                Row {
+                    spacing: nav.tight ? 6 : 8
+                    visible: root.listed.length > 1 && root.at >= 0
+                    CollectionButton { objectName: "previousButton"; look: skin; label: "Previous"; tight: nav.tight; live: root.at > 0; onChosen: root.step(-1) }
+                    CollectionButton { objectName: "nextButton"; look: skin; label: "Next"; tight: nav.tight; live: root.at < root.listed.length - 1; onChosen: root.step(1) }
+                    Text { height: nav.height; verticalAlignment: Text.AlignVCenter; leftPadding: 6; textFormat: Text.PlainText; text: Logic.formatNumber(root.at + 1) + " of " + Logic.formatNumber(root.listed.length); color: skin.ink; font.family: skin.sans; font.pixelSize: skin.px(nav.tight ? 14 : 15) }
+                }
+                CollectionButton { objectName: "backButton"; anchors.right: parent.right; look: skin; label: "Close"; tight: nav.tight; onChosen: root.open = -1 }
             }
             Rectangle {
                 id: large
-                y: nav.height + (nav.visible ? 20 : 0)
-                width: page.wide ? Math.min(Math.floor(parent.width * 0.55), 640) : Math.min(parent.width, 560)
+                y: nav.height + (nav.visible ? 18 : 0)
+                width: {
+                    var tall = Math.max(160, page.height - y - root.edge * 2)
+                    return Logic.thumbSize(page.wide ? Math.max(160, Math.min(sheet.width - 340, tall, 760)) : Math.min(sheet.width, 560), page.it, Screen.devicePixelRatio || 1)
+                }
                 height: width
-                radius: 6
                 color: skin.raised
-                CollectionPicture { anchors.fill: parent; anchors.margins: 10; look: skin; item: page.it }
+                CollectionPicture { anchors.fill: parent; look: skin; item: page.it }
             }
             Column {
                 id: side
-                x: page.wide ? large.width + 36 : 0
+                x: page.wide ? large.width + 32 : 0
                 y: page.wide ? large.y : large.y + large.height + 24
                 width: Math.min(sheet.width - x, skin.px(560))
                 spacing: 18
@@ -399,15 +474,33 @@ Item {
                     visible: root.series
                     width: parent.width
                     spacing: 8
-                    Text { width: parent.width; textFormat: Text.PlainText; text: !page.it ? "" : root.got === root.open ? "You got " + page.it.name : page.it.name; color: skin.ink; font.family: skin.sans; font.pixelSize: skin.px(28); font.weight: Font.DemiBold; wrapMode: Text.Wrap }
+                    Flow {
+                        id: title
+                        width: parent.width
+                        spacing: 10
+                        readonly property bool yours: root.open >= 0 && root.yoursAt(root.open)
+                        Text { id: called; width: Math.min(implicitWidth, title.width); textFormat: Text.PlainText; text: !page.it ? "" : root.got === root.open ? "You got " + page.it.name : page.it.name; color: skin.ink; font.family: skin.sans; font.pixelSize: skin.px(26); font.weight: Font.DemiBold; wrapMode: Text.Wrap }
+                        Item {
+                            visible: title.yours
+                            width: badge.width; height: called.height
+                            Rectangle {
+                                id: badge
+                                objectName: "yoursBadge"
+                                anchors.verticalCenter: parent.verticalCenter
+                                radius: 4; color: skin.brass
+                                width: word.implicitWidth + 14; height: word.implicitHeight + 6
+                                Text { id: word; anchors.centerIn: parent; textFormat: Text.PlainText; text: "Yours"; color: skin.slate; font.family: skin.sans; font.pixelSize: skin.px(13); font.weight: Font.DemiBold }
+                            }
+                        }
+                    }
                     Text {
                         visible: text !== ""
                         width: parent.width
-                        readonly property bool yours: root.drawn ? root.mineRows.indexOf(root.open) >= 0 : root.mine.indexOf(root.open + 1) >= 0
+                        readonly property int claim: root.drawn ? root.order.indexOf(root.open) + 1 : root.minted > root.open ? root.open + 1 : 0
                         textFormat: Text.PlainText
-                        text: root.drawn ? (yours ? "It’s yours, in Logos Pioneers under Collections." : root.taken[root.open] === true ? "Claimed." : root.sure ? "Not claimed yet." : "")
-                            : "Number " + Logic.formatNumber(root.open + 1) + " of " + Logic.formatNumber(root.items.length) + (yours ? ". It’s yours, in Logos Pioneers under Collections." : root.minted < 0 ? "" : root.minted > root.open ? ". Claimed." : root.minted === root.open ? ". Next to be claimed." : ". Not claimed yet.")
-                        color: yours ? skin.good : skin.dim
+                        text: root.open < 0 ? "" : claim > 0 || title.yours ? (claim > 0 ? "Claim number " + Logic.formatNumber(claim) + "." : "") + (title.yours ? " It’s in Logos Pioneers under Collections." : "")
+                            : root.drawn && !root.sure || root.minted < 0 ? "" : "Not claimed yet."
+                        color: skin.dim
                         font.family: skin.sans; font.pixelSize: skin.px(16); wrapMode: Text.Wrap
                     }
                     Text { visible: text !== ""; width: parent.width; textFormat: Text.PlainText; text: root.again; color: skin.ink; font.family: skin.sans; font.pixelSize: skin.px(16); wrapMode: Text.Wrap }
@@ -430,6 +523,7 @@ Item {
             }
         }
     }
+    CollectionScrollBar { visible: page.visible && needed; target: page; thumbColor: skin.dim }
     Keys.onEscapePressed: open = -1
     Keys.onLeftPressed: step(-1)
     Keys.onRightPressed: step(1)
