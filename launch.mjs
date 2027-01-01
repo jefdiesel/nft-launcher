@@ -23,6 +23,7 @@ import { iconOf } from './lib/icon.mjs';
 import { pack, readTree, sha256 } from './lib/lgx.mjs';
 import { HOME, bin, help, helperFor, install, payNew, run, wallet } from './lib/tools.mjs';
 import { STORAGE, storage } from './lib/storage.mjs';
+import { PIONEERS_LIST } from './template/qml/logic.mjs';
 
 const CODE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.NFT_LAUNCHER_DIR || CODE;
@@ -319,13 +320,17 @@ ${about(s) ? plain(about(s)) + '\n\n' : ''}An NFT collection by ${plain(s.by)} f
 
 ## Install
 
-In Basecamp open Package Manager, then Manage Repositories, and add:
+In Basecamp open Package Manager, then Manage Repositories, and add these two addresses. The first has Logos Pioneers, which does the minting; the second has ${plain(s.name)}.
+
+\`\`\`
+${PIONEERS_LIST}
+\`\`\`
 
 \`\`\`
 ${list}
 \`\`\`
 
-Then install ${plain(s.name)} from Applications. Minting also needs the Logos Pioneers app.
+Then install Logos Pioneers and ${plain(s.name)} from Applications.
 
 Made with [NFT Launcher](https://github.com/${TEMPLATE}); [how it works](docs/LAUNCHER.md).
 `;
@@ -382,8 +387,8 @@ async function publish() {
   if (!remote) await sh('git', ['remote', 'add', 'origin', `${url}.git`], 'git');
   await sh('git', ['-c', 'credential.https://github.com.helper=', '-c', 'credential.https://github.com.helper=!gh auth git-credential', 'push', '-q', '-u', 'origin', 'main'], 'GitHub refused the push');
   await sh('gh', ['release', 'create', tag, at('dist', file), at('dist', 'SHA256SUMS'), '-R', repo, '--target', 'main', '--title', `${title(s)} ${s.version}`,
-    '--notes', `${metadata(s).description}\n\nInstall: in Basecamp open Package Manager → Manage Repositories and add\n${raw}/logos-repo.json`], 'GitHub couldn\'t make the release');
-  say(`\nPublished: ${url}/releases/tag/${tag}\nPeople install it in Basecamp: Package Manager → Manage Repositories → add\n${raw}/logos-repo.json\nNext: node launch.mjs list`);
+    '--notes', `${metadata(s).description}\n\nInstall: in Basecamp open Package Manager → Manage Repositories, add both addresses, then install Logos Pioneers (it does the minting) and ${title(s)}:\n\n${PIONEERS_LIST}\n\n${raw}/logos-repo.json`], 'GitHub couldn\'t make the release');
+  say(`\nPublished: ${url}/releases/tag/${tag}\nPeople install it in Basecamp: Package Manager → Manage Repositories → add both\n${PIONEERS_LIST}\n${raw}/logos-repo.json\nNext: node launch.mjs list`);
 }
 
 // ── list ────────────────────────────────────────────────────────────────────
