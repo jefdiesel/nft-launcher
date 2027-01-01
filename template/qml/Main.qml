@@ -23,7 +23,10 @@ Item {
     property bool sure: false           // `taken` is whole, as far as the chain is read
     property bool reading: false        // Logos Pioneers is still reading the chain
     property var taken: []              // for each piece, whether a copy has it
+    property var newest: []             // those pieces, last minted first
     property var mineRows: []           // the pieces of `mine`
+    // What the grid shows: the claimed ones only.
+    readonly property var shown: series ? Logic.shownPieces(newest, minted, drawn, drawn ? mineRows : mine.map(function (n) { return n - 1 }), items.length) : []
     property var drawing: []            // copies minted here whose piece isn't known yet
     property int looks: 0               // how often that was looked up
     property int got: -1                // the piece just minted, while it is shown
@@ -57,6 +60,7 @@ Item {
                 root.reading = found !== null && found.reading
                 if (!found || !found.taken) return
                 root.taken = found.taken
+                root.newest = found.newest
                 root.sure = found.sure
                 root.minted = Math.max(found.minted, Math.max.apply(null, [0].concat(root.mine)))
             })
@@ -122,7 +126,10 @@ Item {
         } catch (e) { answered(false, null, "unavailable") }
     }
     function say(text, kind) { note = text; noteKind = kind }
-    function step(by) { if (open >= 0) open = (open + by + items.length) % items.length }
+    function step(by) {
+        if (open < 0 || shown.length === 0) return
+        open = shown[(Math.max(0, shown.indexOf(open)) + by + shown.length) % shown.length]
+    }
 
     Component.onCompleted: readCount()
     Timer { interval: root.reading ? 5000 : 60000; running: root.visible; repeat: true; onTriggered: root.readCount() }
@@ -228,7 +235,7 @@ Item {
         cellWidth: Math.floor(width / across)
         cellHeight: cellWidth - gap + skin.px(54)
         cacheBuffer: 400
-        model: root.items.length
+        model: root.shown.length
         header: Column {
             width: grid.width - grid.gap
             topPadding: root.edge; bottomPadding: 26
@@ -239,22 +246,31 @@ Item {
                 was = height
             }
             Head { width: parent.width }
+            Text {
+                objectName: "claimedLine"
+                topPadding: 26
+                width: Math.min(parent.width, skin.px(680))
+                textFormat: Text.PlainText
+                text: root.shown.length > 0 ? "Claimed so far, newest first" : root.minted === 0 ? "None claimed yet. Yours can be the first."
+                    : "The claimed ones show here. Logos Pioneers reads them from the chain."
+                color: root.shown.length > 0 ? skin.ink : skin.dim
+                font.family: skin.sans; font.pixelSize: skin.px(root.shown.length > 0 ? 18 : 16); wrapMode: Text.Wrap
+            }
         }
         footer: Item { width: 1; height: root.edge }
         delegate: Item {
             id: cell
             required property int index
-            readonly property var it: root.items[index]
-            readonly property bool known: root.drawn ? root.sure || claimed : root.minted >= 0
-            readonly property bool claimed: root.drawn ? root.taken[index] === true : root.minted > index
-            readonly property bool yours: root.drawn ? root.mineRows.indexOf(index) >= 0 : root.mine.indexOf(index + 1) >= 0
+            readonly property int row: index < root.shown.length ? root.shown[index] : 0
+            readonly property var it: root.items[row]
+            readonly property bool yours: root.drawn ? root.mineRows.indexOf(row) >= 0 : root.mine.indexOf(row + 1) >= 0
             width: grid.cellWidth - grid.gap
             height: grid.cellHeight
             activeFocusOnTab: true
             Accessible.role: Accessible.Button
             Accessible.name: it.name
-            Keys.onReturnPressed: root.open = index
-            Keys.onSpacePressed: root.open = index
+            Keys.onReturnPressed: root.open = cell.row
+            Keys.onSpacePressed: root.open = cell.row
             onActiveFocusChanged: if (activeFocus) grid.positionViewAtIndex(index, GridView.Contain)
             Rectangle {
                 id: frame
@@ -266,8 +282,8 @@ Item {
                 CollectionPicture { anchors.fill: parent; anchors.margins: 6; look: skin; item: cell.it; most: 480 }
             }
             Text { id: cellName; anchors.top: frame.bottom; anchors.topMargin: 7; width: parent.width; textFormat: Text.PlainText; text: cell.it.name; elide: Text.ElideRight; color: skin.ink; font.family: skin.sans; font.pixelSize: skin.px(15); font.weight: Font.Medium }
-            Text { anchors.top: cellName.bottom; width: parent.width; textFormat: Text.PlainText; text: cell.yours ? "Yours" : !cell.known ? (root.drawn ? "" : "#" + (cell.index + 1)) : cell.claimed ? "Claimed" : "Not claimed"; color: cell.yours ? skin.good : skin.dim; font.family: skin.sans; font.pixelSize: skin.px(14) }
-            MouseArea { id: cellArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.open = cell.index }
+            Text { anchors.top: cellName.bottom; width: parent.width; textFormat: Text.PlainText; text: cell.yours ? "Yours" : ""; color: cell.yours ? skin.good : skin.dim; font.family: skin.sans; font.pixelSize: skin.px(14) }
+            MouseArea { id: cellArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.open = cell.row }
         }
     }
 
@@ -294,9 +310,9 @@ Item {
                 width: parent.width
                 height: visible ? implicitHeight : 0
                 spacing: 10
-                CollectionButton { objectName: "backButton"; look: skin; label: "‹  All pictures"; onChosen: root.open = -1 }
-                CollectionButton { look: skin; label: "Previous"; live: root.items.length > 1; onChosen: root.step(-1) }
-                CollectionButton { look: skin; label: "Next"; live: root.items.length > 1; onChosen: root.step(1) }
+                CollectionButton { objectName: "backButton"; look: skin; label: "‹  Back"; onChosen: root.open = -1 }
+                CollectionButton { look: skin; label: "Previous"; live: root.shown.length > 1; onChosen: root.step(-1) }
+                CollectionButton { look: skin; label: "Next"; live: root.shown.length > 1; onChosen: root.step(1) }
             }
             Rectangle {
                 id: large

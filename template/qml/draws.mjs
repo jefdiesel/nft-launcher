@@ -15,19 +15,22 @@ export function rowOf(v, copies) {
     return typeof v === "number" && Math.floor(v) === v && v >= 0 && v < copies ? v : -1
 }
 
-/// From DRAWS: {minted, taken: [true where a copy has that piece], sure, reading}, or null when
+/// From DRAWS: {minted, taken: [true where a copy has that piece], newest: [those pieces, last
+/// minted first], sure, reading}, or null when
 /// nothing is known. `sure`: a piece that isn't taken is free, or only just claimed.
 export function drawsOf(answer, copies) {
     if (!answer || answer.ok !== true) return answer && answer.state === "reading" ? { reading: true } : null
     var reading = answer.state === "reading"
     if (answer.copies !== copies || typeof answer.minted !== "number" || !answer.rows) return reading ? { reading: true } : null
-    var taken = []
+    var taken = [], newest = []
     for (var i = 0; i < copies; i++) taken.push(false)
     for (i = 0; i < answer.rows.length; i++) {
         var row = rowOf(answer.rows[i], copies)
-        if (row >= 0) taken[row] = true
+        if (row < 0 || taken[row]) continue
+        taken[row] = true
+        newest.unshift(row)
     }
-    return { minted: answer.minted, taken: taken, sure: answer.state === "complete" || answer.state === "drawing", reading: reading }
+    return { minted: answer.minted, taken: taken, newest: newest, sure: answer.state === "complete" || answer.state === "drawing", reading: reading }
 }
 
 /// From ROW: the piece, or -1 while it isn't drawn.

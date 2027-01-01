@@ -107,7 +107,7 @@ test('the draw in docs/PARTS.md gives the mint program\'s own rows', () => {
 });
 test('generative: what Logos Pioneers says about the draw', () => {
   const draws = (o) => D.drawsOf({ ok: true, copies: 4, minted: 3, drawn: 2, rows: [2, 0], state: 'drawing', ...o }, 4);
-  assert.deepEqual(draws(), { minted: 3, taken: [true, false, true, false], sure: true, reading: false });
+  assert.deepEqual(draws(), { minted: 3, taken: [true, false, true, false], newest: [0, 2], sure: true, reading: false });
   assert.equal(draws({ state: 'reading' }).sure, false);
   // Before anything is read, both counts are 0: that isn't "0 claimed".
   assert.deepEqual(draws({ copies: 0, minted: 0, rows: [], state: 'reading' }), { reading: true });
@@ -120,6 +120,15 @@ test('generative: what Logos Pioneers says about the draw', () => {
   const landed = (r) => D.rowOf(L.mintAnswer({ ok: true, state: 'landed', number: 7, row: r, data: { state: 'landed', number: 7, row: r } }).row, 4);
   assert.equal(landed(0), 0); assert.equal(landed(null), -1); assert.equal(landed(undefined), -1);
   assert.deepEqual(D.request('c'), { version: '1', config: 'c' });
+});
+test('the app shows what is claimed and nothing else, newest first', () => {
+  assert.deepEqual(L.shownPieces([0, 2], 2, true, [], 4), [0, 2]);
+  assert.deepEqual(L.shownPieces([0, 2], 2, true, [3], 4), [3, 0, 2]);      // claimed here, not read yet
+  assert.deepEqual(L.shownPieces([0, 3, 2], 3, true, [3], 4), [0, 3, 2]);   // read since
+  assert.deepEqual(L.shownPieces([], 0, true, [], 4), []);
+  assert.deepEqual(L.shownPieces([], 2, false, [], 4), [1, 0]);             // a series goes out in order
+  assert.deepEqual(L.shownPieces([], 2, false, [1], 4), [1, 0]);
+  assert.deepEqual(L.shownPieces([], -1, false, [], 4), []); assert.deepEqual(L.shownPieces([], 9, false, [], 2), [1, 0]);
 });
 test('generative is made with mint v6, and nothing is sent while that is missing', () => {
   for (const t of ['series', 'editions']) assert.deepEqual([mintOf(t).id, mintOf(t).init, mintOf(t).ready], [NET.mint, 'collection-init', true]);

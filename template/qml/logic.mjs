@@ -138,3 +138,14 @@ export function traitRows(item, items) {
     }
     return rows
 }
+
+/// The pieces the app shows, last minted first: only what is claimed. `mine` are pieces claimed here
+/// that the last reading may not have yet. A series goes out in order, so there the count says it all.
+export function shownPieces(newest, minted, drawn, mine, copies) {
+    var out = [], seen = {}
+    function add(row) { if (row >= 0 && row < copies && !seen[row]) { seen[row] = true; out.push(row) } }
+    for (var i = mine.length - 1; i >= 0; i--) if (!drawn || newest.indexOf(mine[i]) < 0) add(mine[i])
+    if (drawn) for (i = 0; i < newest.length; i++) add(newest[i])
+    else for (i = Math.min(minted, copies) - 1; i >= 0; i--) add(i)
+    return out
+}
