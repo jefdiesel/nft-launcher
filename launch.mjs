@@ -40,13 +40,15 @@ function saveDone(d) {
   writeFileSync(at('launched.json.tmp'), JSON.stringify(d, null, 2) + '\n');
   renameSync(at('launched.json.tmp'), at('launched.json'));
 }
+/// What the person types, or '' when the input ends first.
+export function answer(question, input = process.stdin, output = process.stdout) {
+  const io = createInterface({ input, output });
+  return new Promise((ok) => { io.once('close', () => ok('')); io.question(question).then((a) => { ok(a); io.close(); }, () => ok('')); });
+}
 async function agree(question) {
   if (yes) return;
   if (!process.stdin.isTTY) stop(`${question}\nNothing was done. Run it again with --yes to agree.`);
-  const io = createInterface({ input: process.stdin, output: process.stdout });
-  const a = await io.question(`${question} Type yes: `);
-  io.close();
-  if (a.trim().toLowerCase() !== 'yes') stop('Stopped. Nothing was done.');
+  if ((await answer(`${question} Type yes: `)).trim().toLowerCase() !== 'yes') stop('Stopped. Nothing was done.');
 }
 function ready() {
   const c = C.load(DIR);
@@ -100,6 +102,7 @@ function mixCopies() {
   const s = C.readSettings(DIR);
   if (C.readRows(DIR).length > 1 && !yes) stop('traits.csv has copies in it already. To deal them out again, run: node launch.mjs mix --yes');
   const at = process.argv.indexOf('--seed'), seed = at > 0 ? process.argv[at + 1] : randomBytes(6).toString('hex');
+  if (!seed || seed.startsWith('--')) stop('--seed needs a word after it.');
   try { C.mixed(DIR, s.copies, seed); } catch (e) { stop(e.message); }
   say(`${num(s.copies)} copies, no two alike, in traits.csv (seed ${seed}).\nNext: node launch.mjs check`);
 }
@@ -477,11 +480,11 @@ function status() {
   line(s.repo && existsSync(at('basecamp', 'index.json')), `GitHub: ${s.repo || 'not published yet'}`);
   line(d.listed === s.version, `Registry: ${d.listed ? `listed as ${d.listed}` : 'not listed yet'}`);
 }
-async function setup() { const m = await import('./setup/server.mjs'); await m.serve(DIR, join(CODE, 'launch.mjs')); }
+async function setup() { const m = await import('./setup/server.mjs'); try { await m.serve(DIR, join(CODE, 'launch.mjs')); } catch (e) { stop(e.message); } }
 
 const steps = { setup, mix: mixCopies, check, create, build, publish, list, status };
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const step = steps[process.argv[2]];
-  if (!step) { say(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(2, 15).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(process.argv[2] ? 2 : 0); }
+  if (!step) { const top = readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(2); say(top.slice(0, top.findIndex((l) => !l.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(process.argv[2] ? 2 : 0); }
   try { await step(); } catch (e) { console.error('\n' + (e instanceof Stop ? e.message : `Something went wrong: ${e.message}`)); process.exitCode = 1; }
 }

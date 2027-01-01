@@ -16,8 +16,8 @@ const STEPS = ['check', 'create', 'build', 'publish', 'list'];
 
 function body(req, most) {
   return new Promise((ok, fail) => {
-    const parts = []; let n = 0;
-    req.on('data', (d) => { n += d.length; if (n > most) { fail(new Error('That file is too large.')); req.destroy(); } else parts.push(d); });
+    let parts = [], n = 0;
+    req.on('data', (d) => { n += d.length; if (n > most) { parts = []; fail(new Error('That file is too large.')); } else parts.push(d); });   // the rest is read and dropped, so the answer arrives
     req.on('end', () => ok(Buffer.concat(parts)));
     req.on('error', fail);
   });
@@ -71,7 +71,7 @@ export function handler(dir, launch, key) {
         writeFileSync(join(dir, 'parts', ...partOf), b);
         return send(200, {});
       }
-      if (all) { rmSync(join(dir, 'parts'), { recursive: true, force: true }); C.writeSettings(dir, C.readSettings(dir), [['file', 'name']]); return send(200, state()); }
+      if (all) { rmSync(join(dir, 'parts'), { recursive: true, force: true }); const { icon, ...s } = C.readSettings(dir); C.writeSettings(dir, s, [['file', 'name']]); return send(200, state()); }
       if (deal) { C.mixed(dir, Number(JSON.parse(await body(req, 1000)).copies), randomBytes(6).toString('hex')); return send(200, state()); }
       if (art && req.method === 'PUT') {
         const b = await body(req, 8 * 1024 * 1024);
@@ -113,7 +113,12 @@ export function handler(dir, launch, key) {
 export async function serve(dir, launch) {
   const key = randomBytes(18).toString('hex');
   const server = createServer(handler(dir, launch, key));
-  await new Promise((ok) => server.listen(Number(process.env.PORT) || 0, '127.0.0.1', ok));
+  const port = Number(process.env.PORT) || 0;
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('PORT is a number up to 65535.');
+  await new Promise((ok, fail) => {
+    server.once('error', () => fail(new Error(`The setup page couldn't be opened on this computer: port ${port} is taken, or not allowed.`)));
+    server.listen(port, '127.0.0.1', ok);
+  });
   const url = `http://127.0.0.1:${server.address().port}/?key=${key}`;
   console.log(`Setup is open on this computer:\n\n  ${url}\n\nPress Ctrl-C here when you are done.`);
   if (!process.env.NO_OPEN) spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], { stdio: 'ignore', detached: true }).on('error', () => {}).unref();

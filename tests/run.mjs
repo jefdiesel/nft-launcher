@@ -3,7 +3,8 @@
 // node tests/run.mjs    No packages, no network, nothing sent.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
+import { PassThrough } from 'node:stream';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,7 +20,7 @@ import * as D from '../template/qml/draws.mjs';
 import * as V6 from '../lib/v6.mjs';
 import { NET, mintOf } from '../lib/chain.mjs';
 import { deal, randomness, roundOf } from './draw.mjs';
-import { about, buildApp, formLink, readme, title } from '../launch.mjs';
+import { about, answer, buildApp, formLink, readme, title } from '../launch.mjs';
 import { nodesIn, unzip } from '../lib/storage.mjs';
 import { handler } from '../setup/server.mjs';
 import { example, lantern } from './example.mjs';
@@ -283,7 +284,9 @@ test('what Logos Pioneers answers becomes a state', () => {
   assert.equal(st({ ok: false, error: 'unavailable' }), 'missing');
   assert.equal(st({ ok: false, error: 'timeout' }), 'working');
   assert.equal(st(false, null, 'cancelled'), 'cancelled');
-  assert.equal(st(undefined), 'no');
+  // Nothing usable came back: the claim may have been sent, so it must not say that nothing changed.
+  for (const lost of [undefined, { ok: false, error: 'bad_response' }, { ok: false, data: null }]) { assert.equal(st(lost), 'unclear'); assert.match(L.mintAnswer(lost).message, /before you mint again/); }
+  assert.equal(st({ ok: false, data: { state: 'no', message: 'Too little test LEZ.' } }), 'no');
 });
 test('the app\'s code runs in Basecamp\'s Qt 6.9', () => {
   const dir = join(ROOT, 'template', 'qml');
@@ -338,6 +341,41 @@ test('launch.mjs: nothing is sent without a yes, and problems stop it', () => {
   r = go(d, 'build'); assert.equal(r.status, 1); assert.match(r.stderr, /collection first/);
   writeFileSync(join(d, 'collection.json'), '{}'); r = go(d, 'check'); assert.equal(r.status, 1); assert.match(r.stderr, /Fix this first/);
   assert.equal(go(d, 'nonsense').status, 2);
+});
+const launch = (d, a, env = {}) => spawnSync(process.execPath, [join(ROOT, 'launch.mjs'), ...a], { env: { ...process.env, NFT_LAUNCHER_DIR: d, NFT_LAUNCHER_HOME: join(d, 'home'), NO_OPEN: '1', ...env }, encoding: 'utf8', timeout: 20000 });
+test('the help is the help, without the code under it', () => {
+  for (const a of [[], ['nonsense']]) assert.match(launch(folder(), a).stdout, /^Your NFT collection[\s\S]*--yes answers for you\.\n$/);
+});
+test('mix --seed wants a word', () => {
+  const d = generative(), before = C.readRows(d);
+  for (const a of [['mix', '--seed'], ['mix', '--seed', '--yes']]) { const r = launch(d, a); assert.equal(r.status, 1); assert.match(r.stderr, /--seed/); assert.doesNotMatch(r.stderr, /went wrong/); }
+  assert.deepEqual(C.readRows(d), before);
+  assert.match(launch(d, ['mix', '--seed', 'one']).stdout, /seed one/);
+});
+
+test('when the input ends at a question, that is no answer', async () => {
+  const ask = (text) => { const i = new PassThrough(), o = new PassThrough(); const a = answer('Go on? ', i, o); i.end(text); return a; };
+  assert.equal(await ask(''), ''); assert.equal(await ask('yes\n'), 'yes'); assert.equal(await ask('no\n'), 'no');
+});
+
+test('setup says so when its port is taken or a file is too large', async () => {
+  const other = createServer(() => {}); await new Promise((ok) => other.listen(0, '127.0.0.1', ok));
+  const r = launch(made('series', 1), ['setup'], { PORT: String(other.address().port) }); other.close();
+  assert.equal(r.status, 1); assert.match(r.stderr, /^\nThe setup page couldn't be opened on this computer: port \d+ is taken, or not allowed\.\n$/);
+  assert.match(launch(made('series', 1), ['setup'], { PORT: '70000' }).stderr, /PORT is a number up to 65535/);
+  const d = made('series', 1), key = 'k'.repeat(36), server = createServer(handler(d, 'x', key)); await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  const got = await new Promise((ok, fail) => {
+    const q = request({ port: server.address().port, host: '127.0.0.1', method: 'PUT', path: '/art/big.png', headers: { 'x-key': key } }, (a) => { let t = ''; a.on('data', (x) => { t += x; }); a.on('end', () => ok([a.statusCode, JSON.parse(t).error])); });
+    q.on('error', fail); const sent = new Promise((done) => q.on('finish', done)); q.end(Buffer.alloc(20 * 1024 * 1024)); const answer = ok; ok = (v) => sent.then(() => answer(v));
+  });
+  assert.deepEqual(got, [400, 'That file is too large.']); assert.ok(!readdirSync(join(d, 'art')).includes('big.png'));
+  server.close(); server.closeAllConnections();
+});
+
+test('removing all parts also forgets which copy was the app icon', async () => {
+  const d = generative({ icon: 3 }), key = 'k'.repeat(36), server = createServer(handler(d, 'x', key)); C.mixed(d, 12, 'one'); await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  const st = await (await fetch(`http://127.0.0.1:${server.address().port}/parts`, { method: 'DELETE', headers: { 'x-key': key } })).json(); server.close(); server.closeAllConnections();
+  assert.equal(st.settings.icon, undefined); assert.ok(!('icon' in C.readSettings(d))); assert.doesNotMatch(st.problems.join(), /"icon"/);
 });
 
 test('the storage node: its zip is read, and only real addresses are used', () => {

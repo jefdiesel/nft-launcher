@@ -240,7 +240,7 @@ $('partFiles').onchange = async () => {
   $('artNote').textContent = list.length ? [`${n} added.`, ...wrong].join(' ') : 'That folder has no folders with PNG pictures in it. Choose the one that holds a folder for each trait.';
   take(await api('/state'));
 };
-$('dropParts').onclick = async () => { if (confirm('Remove all parts and copies from this folder?')) { take(await api('/parts', { method: 'DELETE' })); $('artNote').textContent = ''; } };
+$('dropParts').onclick = async () => { if (confirm('Remove all parts and copies from this folder?')) { delete s.settings.icon; take(await api('/parts', { method: 'DELETE' })); $('artNote').textContent = ''; } };
 $('mix').onclick = async () => {
   delete s.settings.icon; await save(); $('artNote').textContent = 'Mixing…';
   try { take(await api('/mix', { method: 'POST', body: JSON.stringify({ copies: s.settings.copies }) })); $('artNote').textContent = `${s.rows.length - 1} copies mixed.`; } catch (e) { $('artNote').textContent = e.message; }

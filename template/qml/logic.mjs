@@ -99,7 +99,8 @@ export function mintAnswer(a, b, c) {
     if (said !== "") return { state: "no", number: 0, message: said }
     if (/unavailable|no handler|no provider|not installed|not found/i.test(error)) return { state: "missing", number: 0, message: "" }
     if (/time/i.test(error)) return { state: "working", number: 0, message: "Logos Pioneers didn’t answer in time. Look in its Collections before you mint again." }
-    return { state: "no", number: 0, message: "Logos Pioneers couldn’t do it. Nothing changed here." }
+    // Logos Pioneers 0.12.0 can lose its answer on the way, also after a claim was sent.
+    return { state: "unclear", number: 0, message: "No clear answer from Logos Pioneers. Look in its Collections before you mint again." }
 }
 
 /// The copies of a generative collection: {name, pictures, traits}, pictures from the bottom up.
