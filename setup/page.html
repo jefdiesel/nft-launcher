@@ -37,7 +37,7 @@ th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);vertic
 th{position:sticky;top:0;background:var(--card);z-index:1;white-space:nowrap}
 td img{width:52px;height:52px;object-fit:contain;display:block}
 td input,th input{min-width:130px;padding:6px 9px}
-.x{padding:4px 10px}
+.x{padding:4px 10px;white-space:nowrap}.x[aria-pressed=true]{background:var(--go);border-color:var(--go);color:var(--go-ink)}td .row{flex-wrap:nowrap}
 #problems{color:var(--bad);max-width:76ch}#problems ul{margin:0;padding-left:22px}
 ol.steps{list-style:none;margin:0;padding:0;max-width:860px}
 ol.steps li{display:grid;grid-template-columns:1fr auto;gap:4px 20px;align-items:center;padding:16px 0;border-bottom:1px solid var(--line)}
@@ -142,9 +142,12 @@ function table() {
       box.setAttribute('aria-label', `${i === 1 ? 'Name' : head[i]} of ${made ? `copy ${n + 1}` : r[0]}`);
       line.append(el('td', {}, box));
     }
-    const b = el('button', { className: 'x', type: 'button', textContent: 'Remove', disabled: s.fixed, onclick: async () => { if (made) { s.rows.splice(n + 1, 1); table(); return save(); } await save(); take(await api('/art/' + encodeURIComponent(r[0]), { method: 'DELETE' })); await save(); } });
+    const b = el('button', { className: 'x', type: 'button', textContent: 'Remove', disabled: s.fixed, onclick: async () => { if (s.settings.icon === n + 1) delete s.settings.icon; else if (s.settings.icon > n + 1) s.settings.icon--; if (made) { s.rows.splice(n + 1, 1); table(); return save(); } await save(); take(await api('/art/' + encodeURIComponent(r[0]), { method: 'DELETE' })); await save(); } });
     b.setAttribute('aria-label', `Remove ${made ? `copy ${n + 1}` : r[0]}`);
-    line.append(el('td', {}, b));
+    const own = made || /\.png$/i.test(r[0]), now = s.settings.icon === n + 1;
+    const pick = el('button', { className: 'x', type: 'button', textContent: now ? 'App icon' : 'Use as app icon', hidden: !series || !own, onclick: () => { if (now) delete s.settings.icon; else s.settings.icon = n + 1; table(); save(); } });
+    pick.setAttribute('aria-pressed', String(now)); pick.setAttribute('aria-label', `Use the picture of copy ${n + 1} as the app icon`);
+    line.append(el('td', {}, el('div', { className: 'row' }, pick, b)));
     return line;
   }));
 }
@@ -219,7 +222,7 @@ document.querySelectorAll('[name=type],[name=visibility]').forEach((r) => r.addE
   const was = s.settings.type === 'generative', now = r.name === 'type' ? r.value === 'generative' : was;
   if (was !== now) {             // the two kinds have different tables
     if (s.rows[0].length > 2 && !kept[now] && !confirm('The traits table starts again for this kind. Go on?')) return fill();
-    kept[was] = s.rows; s.rows = kept[now] || [['file', 'name']];
+    delete s.settings.icon; kept[was] = s.rows; s.rows = kept[now] || [['file', 'name']];
   }
   s.settings[r.name] = r.value; if (r.value !== 'series' && !(Number(s.settings.copies) > 1)) s.settings.copies = $('copies').value = 100; table(); lock(); save().then(async () => take(await api('/state'))); }));
 $('choose').onclick = () => $('files').click();
@@ -239,7 +242,7 @@ $('partFiles').onchange = async () => {
 };
 $('dropParts').onclick = async () => { if (confirm('Remove all parts and copies from this folder?')) { take(await api('/parts', { method: 'DELETE' })); $('artNote').textContent = ''; } };
 $('mix').onclick = async () => {
-  await save(); $('artNote').textContent = 'Mixing…';
+  delete s.settings.icon; await save(); $('artNote').textContent = 'Mixing…';
   try { take(await api('/mix', { method: 'POST', body: JSON.stringify({ copies: s.settings.copies }) })); $('artNote').textContent = `${s.rows.length - 1} copies mixed.`; } catch (e) { $('artNote').textContent = e.message; }
 };
 for (const e of ['dragover', 'dragleave', 'drop']) drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.classList.toggle('over', e === 'dragover'); if (e === 'drop' && !s.fixed) addFiles([...ev.dataTransfer.files]); });

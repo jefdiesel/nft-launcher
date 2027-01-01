@@ -73,6 +73,7 @@ Your app shows the collection, what is claimed, and each picture with its traits
 
 ## Good to know
 
+- **The app's icon** is the first picture. For another one of yours, press **Use as app icon** beside it on the setup page, or add `"icon": 254` (the copy's number) to `collection.json`. For a picture that isn't in the collection, put it at `art/icon.png`. It can change later, with a new `version`.
 - **Only a sample?** Add `"sample": true` to `collection.json` before `publish`: the app, its page and its listing then say so.
 - **Fixed for good:** the name, description, type, number of copies, pictures and traits can't change after `create`. To change the app itself, raise `version` in `collection.json`, then build, publish and list again.
 - **Free and open to anyone.** Prices, allowlists and a limit for each wallet aren't possible yet. One person, or a bot, can claim many copies.

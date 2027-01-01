@@ -83,6 +83,7 @@ function describe(c, d) {
   say(made(s, c));
   say('Public, free to claim, open to anyone. LEZ testnet.');
   if (c.kinds.length) say(`Traits: ${c.kinds.join(', ')}.`);
+  say(`App icon: ${s.icon ? `the picture of copy ${s.icon}` : existsSync(at('art', 'icon.png')) ? 'art/icon.png' : 'the first picture'}.`);
   c.notes.forEach((n) => say(`Note: ${n}`));
   if (!d.config) {
     say(`Cost: about ${num(costLeft(c, d))} test LEZ for ${num(Math.ceil(c.total / 1024))} KB of ${c.parts ? 'parts and traits' : 'pictures'} and the collection. What isn't used stays in the launch wallet.`);

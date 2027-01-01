@@ -88,6 +88,7 @@ export function handler(dir, launch, key) {
         const s = { ...C.readSettings(dir) };
         for (const k of ['name', 'description', 'by', 'app', 'version', 'type', 'visibility']) s[k] = text(v.settings[k]);
         s.copies = Number(v.settings.copies) || 0;
+        if (Number.isInteger(v.settings.icon) && v.settings.icon > 0) s.icon = v.settings.icon; else delete s.icon;
         C.writeSettings(dir, s, v.rows);
         return send(200, state());
       }

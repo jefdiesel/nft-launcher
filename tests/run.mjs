@@ -218,6 +218,19 @@ test('the icon is always a 256 x 256 PNG, whatever the art', () => {
   const app = buildApp(C.load(made('series')), { config: 'x' });
   assert.equal(size(app.icon), 'png,256,256');
 });
+test('"icon" names the copy whose picture is the app icon', () => {
+  const same = (x, y) => Buffer.compare(decodePng(x).rgba, decodePng(y).rgba) === 0;
+  const d = generative({ icon: 5 }); C.mixed(d, 12, 'moon');
+  const c = C.load(d); assert.deepEqual(c.problems, []);
+  assert.ok(same(c.icon, C.encodePng(c.parts.width, c.parts.height, c.parts.draw(4))));
+  const s = C.readSettings(d), plain = { ...s }; delete plain.icon;
+  C.writeSettings(d, plain, C.readRows(d)); const first = C.load(d);
+  assert.ok(same(first.icon, C.encodePng(c.parts.width, c.parts.height, c.parts.draw(0))));
+  assert.equal(C.frozen(c), C.frozen(first));   // it can change after the collection is made
+  for (const icon of [0, 13, 1.5, '5', null]) { C.writeSettings(d, { ...s, icon }, C.readRows(d)); assert.match(C.load(d).problems.join(), /"icon" is the number/); }
+  const e = made('series'), rows = C.readRows(e); C.writeSettings(e, { ...C.readSettings(e), icon: 2 }, rows);
+  const two = C.load(e); assert.deepEqual(two.problems, []); assert.ok(two.icon === two.items[1].bytes);
+});
 test('a long file name goes in the tar\'s prefix, or is refused', () => {
   assert.doesNotThrow(() => tar({ ['a'.repeat(90) + '/' + 'b'.repeat(90)]: Buffer.from('x') }));
   assert.throws(() => tar({ ['a'.repeat(200)]: Buffer.from('x') }));

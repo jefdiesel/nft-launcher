@@ -6,6 +6,7 @@ Everything is built. Your job is to fill in three things, then run five commands
    - `collection.json`: `name`, `description` (280 bytes at most), `by`, `app` (small letters, digits, `_`), `type` (`series`: each copy its own picture, `copies` = how many pictures; `editions`: `copies` of one picture; `generative`: `copies` put together from parts). Leave `version` and the rest.
    - `art/`: their pictures. Never make up or fetch art they didn't give you.
    - `traits.csv`: `file,name,<Trait>,<Trait>…`, one line for each picture, in the order copies are given out.
+   - App icon: the first picture, unless `collection.json` has `"icon": <copy number>`. Ask which one they want.
    - Generative: no `art/`, but `parts/<1 Trait>/<Value>.png`, then `node launch.mjs mix` writes `traits.csv`. README, "Generative", has the rules; `docs/PARTS.md` the format.
    - Copies of a generative collection are drawn at random after each mint. Nobody can know theirs beforehand, not even the person who made the collection.
 2. **Run**, in this folder. Needs Node 20 or newer, on a Mac with Apple silicon or Linux x86_64 (Ubuntu 24.04 or newer).
