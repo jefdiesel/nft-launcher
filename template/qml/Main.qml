@@ -25,7 +25,10 @@ Item {
     property bool reading: false        // Logos Pioneers is still reading the chain
     property var taken: []              // for each piece, whether a copy has it
     property var newest: []             // those pieces, last minted first
-    property var mineRows: []           // the pieces of `mine`
+    property var claims: []             // [number, piece] of each one minted here
+    readonly property var mineRows: claims.map(function (c) { return c[1] })
+    property int watch: 0               // looks left at the usual moment for a claim's block to be replaced
+    property string again: ""           // said when a piece was drawn again
     // What the grid shows: the claimed ones only.
     readonly property var shown: series ? Logic.shownPieces(newest, minted, drawn, drawn ? mineRows : mine.map(function (n) { return n - 1 }), items.length) : []
     property var drawing: []            // copies minted here whose piece isn't known yet
@@ -34,7 +37,7 @@ Item {
     property string doing: ""           // save, x or somewhere, while that runs
     property string shareNote: ""
     property bool shareGood: false
-    onOpenChanged: { if (open !== got) got = -1; shareNote = "" }
+    onOpenChanged: { if (open !== got) { got = -1; again = "" } shareNote = "" }
     readonly property bool soldOut: minted >= 0 && minted >= collection.copies
     readonly property int edge: width < 620 ? 18 : 40
     readonly property var bridge: typeof logos !== "undefined" ? logos : null
@@ -66,9 +69,21 @@ Item {
                 root.taken = found.taken
                 root.newest = found.newest
                 root.sure = found.sure
+                root.follow(Draws.redrawn(root.claims, found.order))
                 root.minted = Math.max(found.minted, Math.max.apply(null, [0].concat(root.mine)))
             })
         } catch (e) { }
+    }
+    /// The block of a claim was replaced and the piece drawn again: show the one it is now.
+    function follow(found) {
+        if (found.now < 0) return
+        claims = found.claims
+        var words = "The testnet replaced the block with your claim, so yours was drawn again. You got " + items[found.now].name + "."
+        say(words, "good")
+        if (open !== found.was) return
+        got = found.now
+        open = found.now
+        again = words
     }
     /// Asks for the piece of a copy minted here.
     function readRow(number) {
@@ -77,13 +92,14 @@ Item {
                 var row = Draws.drawnRow(Logic.answerOf(reply), root.items.length)
                 if (row < 0 || root.drawing.indexOf(number) < 0) return
                 root.drawing = root.drawing.filter(function (n) { return n !== number })
-                root.reveal(row)
+                root.reveal(number, row)
                 root.readCount()
             })
         } catch (e) { }
     }
-    function reveal(row) {
-        mineRows = mineRows.concat([row])
+    function reveal(number, row) {
+        claims = claims.concat([[number, row]])
+        watch = 40
         got = row
         open = row
         say("You got " + items[row].name + ".", "good")
@@ -92,12 +108,12 @@ Item {
     function landed(number, row) {
         if (number > 0) mine = mine.concat([number])
         if (minted >= 0 && minted < number) minted = number
-        if (row >= 0) return reveal(row)
+        if (row >= 0) return reveal(number, row)
         if (number <= 0) return say("Your mint is on chain. See which one you got in Logos Pioneers, under Collections.", "good")
         looks = 0
         drawing = drawing.concat([number])
         open = -1
-        say("Your mint is on chain. Drawing yours, about half a minute… If you close this, it shows in Logos Pioneers.", "")
+        say("Your mint is on chain. Making sure it stays there before yours is shown: usually about 3 minutes… If you close this, it shows in Logos Pioneers.", "")
     }
     function mint() {
         if (asking || soldOut) return
@@ -138,12 +154,33 @@ Item {
         doing = how
         shareNote = ""
         function told(r) { root.doing = ""; if (root.open === row) { root.shareGood = r.ok; root.shareNote = r.text } }
+        function refused(reply) {
+            var a = Logic.answerOf(reply)
+            if (!a || a.state !== "unclaimed" || !root.yoursAt(row)) return false
+            told({ ok: false, text: "The testnet changed something about your claim. Checking which one is yours…" })
+            root.readCount()
+            return true
+        }
         if (!bridge || !bridge.callModuleAsync) return told(Share.said(null))
         try {
-            if (how === "save") bridge.callModuleAsync(Draws.CORE, Share.SAVE, [collection.config, String(row)], function (reply) { told(Share.said(reply, Share.saved)) }, 60000)
-            else if (how === "x") bridge.callModuleAsync(Draws.CORE, Share.X, [text], function (reply) { told(Share.said(reply, Share.opened)) }, 60000)
+            if (how === "save") bridge.callModuleAsync(Draws.CORE, Share.SAVE, [collection.config, String(row)], function (reply) { if (!refused(reply)) told(Share.said(reply, Share.saved)) }, 60000)
+            else if (how === "x") {
+                // A text says nothing about the chain, so the piece is looked up first.
+                var post = function () {
+                    try { root.bridge.callModuleAsync(Draws.CORE, Share.X, [text], function (reply) { told(Share.said(reply, Share.opened)) }, 60000) }
+                    catch (e) { told(Share.said(null)) }
+                }
+                if (!drawn) return post()
+                bridge.callModuleAsync(Draws.CORE, Draws.DRAWS, [collection.config], function (reply) {
+                    var found = Draws.drawsOf(Logic.answerOf(reply), root.items.length)
+                    if (found && found.order && found.order.indexOf(row) >= 0) return post()
+                    told({ ok: false, text: found && found.order && found.sure ? "This piece isn’t claimed on chain. Nothing was shared." : "The chain can’t be read just now. Nothing was shared. Try again in a minute." })
+                    if (found && found.order) root.follow(Draws.redrawn(root.claims, found.order))
+                }, 60000)
+            }
             else bridge.callModuleAsync(Draws.CORE, Share.PNG, [collection.config, String(row)], function (reply) {
                 var a = Logic.answerOf(reply), png = a && a.ok === true ? Share.parts(a.png) : null
+                if (refused(reply)) return
                 if (!png) return told(Share.said(a && a.ok === true ? { ok: false, state: "large", error: "This picture is too large for Somewhere. Download it and add it there." } : reply))
                 try { root.bridge.request(Share.SOMEWHERE, { version: "1", text: text, picture: png }, function (x, y, z) { told(Share.somewhere(x, y, z)) }) }
                 catch (e) { told(Share.somewhere(false, null, "unavailable")) }
@@ -156,13 +193,17 @@ Item {
     }
 
     Component.onCompleted: readCount()
-    Timer { interval: root.reading ? 5000 : 60000; running: root.visible; repeat: true; onTriggered: root.readCount() }
     Timer {
-        interval: root.looks < 36 ? 5000 : 60000
+        interval: root.reading ? 5000 : root.watch > 0 ? 15000 : 60000
+        running: root.visible; repeat: true
+        onTriggered: { if (root.watch > 0) root.watch--; root.readCount() }
+    }
+    Timer {
+        interval: root.looks < 180 ? 5000 : 60000
         running: root.drawing.length > 0; repeat: true
         onTriggered: {
             root.looks++
-            if (root.looks === 36) root.say("Your mint is on chain. Which one you got can’t be read just now. It shows here, and in Logos Pioneers under Collections, as soon as it can.", "")
+            if (root.looks === 72) root.say("Your mint is on chain. The testnet is slow, so yours isn’t shown yet. It shows here, and in Logos Pioneers under Collections, as soon as it can.", "")
             for (var i = 0; i < root.drawing.length; i++) root.readRow(root.drawing[i])
         }
     }
@@ -369,6 +410,7 @@ Item {
                         color: yours ? skin.good : skin.dim
                         font.family: skin.sans; font.pixelSize: skin.px(16); wrapMode: Text.Wrap
                     }
+                    Text { visible: text !== ""; width: parent.width; textFormat: Text.PlainText; text: root.again; color: skin.ink; font.family: skin.sans; font.pixelSize: skin.px(16); wrapMode: Text.Wrap }
                 }
                 Column {
                     objectName: "shareBox"

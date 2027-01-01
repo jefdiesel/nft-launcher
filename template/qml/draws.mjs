@@ -22,15 +22,29 @@ export function drawsOf(answer, copies) {
     if (!answer || answer.ok !== true) return answer && answer.state === "reading" ? { reading: true } : null
     var reading = answer.state === "reading"
     if (answer.copies !== copies || typeof answer.minted !== "number" || !answer.rows) return reading ? { reading: true } : null
-    var taken = [], newest = []
+    var taken = [], newest = [], order = []
     for (var i = 0; i < copies; i++) taken.push(false)
     for (i = 0; i < answer.rows.length; i++) {
         var row = rowOf(answer.rows[i], copies)
+        order.push(row)
         if (row < 0 || taken[row]) continue
         taken[row] = true
         newest.unshift(row)
     }
-    return { minted: answer.minted, taken: taken, newest: newest, sure: answer.state === "complete" || answer.state === "drawing", reading: reading }
+    return { minted: answer.minted, taken: taken, newest: newest, order: order, sure: answer.state === "complete" || answer.state === "drawing", reading: reading }
+}
+
+/// The testnet sometimes replaces a block it already showed, and then the claims in it are drawn
+/// again. `claims`: [[number, row]] as told here before; `order`: the row of each number now.
+/// {claims, was, now}: the claims as they stand, and the last piece that changed (-1: none did).
+export function redrawn(claims, order) {
+    var out = [], was = -1, now = -1
+    for (var i = 0; i < claims.length; i++) {
+        var n = claims[i][0], row = claims[i][1], found = n > 0 && n <= order.length ? order[n - 1] : -1
+        if (found >= 0 && found !== row) { was = row; now = found; row = found }
+        out.push([n, row])
+    }
+    return { claims: out, was: was, now: now }
 }
 
 /// From ROW: the piece, or -1 while it isn't drawn.

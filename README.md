@@ -63,7 +63,7 @@ node launch.mjs check
 
 `mix` asks for `--yes` when traits.csv has copies already. You can change lines by hand, and give a copy a name of its own.
 
-**Who gets which is random.** A copy is drawn after it is minted, from the block it landed in and a public random number that comes out about half a minute later, so nobody can know it beforehand. No piece comes up twice. Everyone can see the table, so near the end people can work out which pieces are left.
+**Who gets which is random.** A copy is drawn after it is minted, from the block it landed in and a public random number that comes out about half a minute later, so nobody can know it beforehand. The app shows it once 3 more blocks are on top, usually after about 3 minutes, because the testnet sometimes replaces a block it just made. No piece comes up twice. Everyone can see the table, so near the end people can work out which pieces are left.
 
 All of it goes on chain as one PNG, 1 MB at most: a cover, with the parts and the table inside. Wallets show only the cover unless they can draw parts. [docs/PARTS.md](docs/PARTS.md) says how, and how each draw can be checked.
 

@@ -109,7 +109,7 @@ test('the draw in docs/PARTS.md gives the mint program\'s own rows', () => {
 });
 test('generative: what Logos Pioneers says about the draw', () => {
   const draws = (o) => D.drawsOf({ ok: true, copies: 4, minted: 3, drawn: 2, rows: [2, 0], state: 'drawing', ...o }, 4);
-  assert.deepEqual(draws(), { minted: 3, taken: [true, false, true, false], newest: [0, 2], sure: true, reading: false });
+  assert.deepEqual(draws(), { minted: 3, taken: [true, false, true, false], newest: [0, 2], order: [2, 0], sure: true, reading: false });
   assert.equal(draws({ state: 'reading' }).sure, false);
   // Before anything is read, both counts are 0: that isn't "0 claimed".
   assert.deepEqual(draws({ copies: 0, minted: 0, rows: [], state: 'reading' }), { reading: true });
@@ -131,6 +131,14 @@ test('the app shows what is claimed and nothing else, newest first', () => {
   assert.deepEqual(L.shownPieces([], 2, false, [], 4), [1, 0]);             // a series goes out in order
   assert.deepEqual(L.shownPieces([], 2, false, [1], 4), [1, 0]);
   assert.deepEqual(L.shownPieces([], -1, false, [], 4), []); assert.deepEqual(L.shownPieces([], 9, false, [], 2), [1, 0]);
+});
+test('a replaced block: the claim is shown as it was drawn again', () => {
+  // Seen on the testnet on 2027-01-01: claim 3 was told as row 958, then its block was replaced.
+  assert.deepEqual(D.redrawn([[3, 958]], [879, 939, 48]), { claims: [[3, 48]], was: 958, now: 48 });
+  assert.deepEqual(D.redrawn([[2, 939], [3, 48]], [879, 939, 48]), { claims: [[2, 939], [3, 48]], was: -1, now: -1 });
+  assert.equal(D.redrawn([[3, 958]], [879, 939]).now, -1);          // not drawn again yet
+  assert.equal(D.redrawn([[3, 958]], [879, 939, -1]).now, -1);      // an odd answer changes nothing
+  assert.equal(D.redrawn([[0, 5]], [1, 2]).now, -1);                // number not known
 });
 test('download and share: what is said, and what comes back', () => {
   const c = { copies: 1111, link: 'https://example.com/a' };

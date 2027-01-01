@@ -14,12 +14,14 @@ MOCK = '''import QtQuick
 QtObject {
     property string answer: "landed"
     property int minted: 3
+    property bool unclaimed: false   // the next Download finds the claim's block replaced
     property var rows: [2, 0, 5]     // a generative collection's pieces
     function callModuleAsync(m, f, args, cb) {
         if (f === "draws") return Qt.callLater(function () {
             var all = minted >= COPIES, got = all ? Array.from({ length: COPIES }, function (_, i) { return i }) : rows
             cb(JSON.stringify({ ok: true, copies: COPIES, minted: Math.max(minted, got.length), drawn: got.length, rows: got, state: "drawing" }))
         })
+        if (f === "piece_save" && unclaimed) { unclaimed = false; rows = [2, 4]; return Qt.callLater(function () { cb(JSON.stringify({ ok: false, state: "unclaimed", error: "Nobody has claimed this piece yet." })) }) }
         if (f === "piece_save") return Qt.callLater(function () { cb(JSON.stringify({ ok: true, file: "skulls-2.png", path: "/x" })) })
         if (f.indexOf("piece") === 0 || f === "share_x") return Qt.callLater(function () { cb(null) })
         if (f === "draw_row") return Qt.callLater(function () { cb(JSON.stringify({ ok: true, number: Number(args[1]), row: 1, state: "drawn" })) })
@@ -29,8 +31,8 @@ QtObject {
     function request(name, args, cb) {
         if (answer === "missing") return cb({ ok: false, error: "unavailable" })
         if (answer === "wait") return
-        if (answer === "landed") { minted++; cb({ ok: true, data: { state: "landed", number: minted, row: 1 } }) }
-        else if (answer === "undrawn") { minted++; cb({ ok: true, data: { state: "landed", number: minted, row: null } }) }
+        if (answer === "landed") { minted++; rows = [2, 1]; cb({ ok: true, data: { state: "landed", number: minted, row: 1 } }) }
+        else if (answer === "undrawn") { minted++; rows = [2, 1]; cb({ ok: true, data: { state: "landed", number: minted, row: null } }) }
         else cb({ ok: false, data: { state: answer, message: answer === "no" ? "The account you pay with has too little test LEZ." : "" } })
     }
 }
@@ -39,6 +41,8 @@ SCENES = {
     "open": ("landed", ""), "item": ("landed", "root.open = 1"), "minted": ("landed", "root.mint()"),
     "minted-grid": ("landed", "root.mint(); root.open = -1"), "missing": ("missing", "root.mint()"),
     "saved": ("landed", "root.mint(); root.share('save')"), "old-core": ("landed", "root.mint(); root.share('x')"),
+    "redrawn": ("landed", "root.mint(); root.bridge.unclaimed = true; root.share('save')"),
+    "x-redrawn": ("landed", "root.mint(); root.bridge.rows = [2, 4]; root.share('x')"), "x-unclaimed": ("landed", "root.open = 9; root.share('x')"),
     "waiting": ("wait", "root.mint()"), "refused": ("no", "root.mint()"), "soldout": ("sold", ""),
 }
 DRAWN = {"drawing": ("undrawn", "root.mint()"), "drawn-late": ("undrawn", "root.mint(); root.readRow(root.drawing[0])")}
