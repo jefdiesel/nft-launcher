@@ -20,6 +20,8 @@ QtObject {
             var all = minted >= COPIES, got = all ? Array.from({ length: COPIES }, function (_, i) { return i }) : rows
             cb(JSON.stringify({ ok: true, copies: COPIES, minted: Math.max(minted, got.length), drawn: got.length, rows: got, state: "drawing" }))
         })
+        if (f === "piece_save") return Qt.callLater(function () { cb(JSON.stringify({ ok: true, file: "skulls-2.png", path: "/x" })) })
+        if (f.indexOf("piece") === 0 || f === "share_x") return Qt.callLater(function () { cb(null) })
         if (f === "draw_row") return Qt.callLater(function () { cb(JSON.stringify({ ok: true, number: Number(args[1]), row: 1, state: "drawn" })) })
         var b = MINT; b[AT] = minted; b[AT + 1] = 0
         if (minted >= 0) Qt.callLater(function () { cb(JSON.stringify({ ok: true, result: { data: { actor_states: { "A87cJcWrp5w4t5ttMogoz6b43TKdTnFGgcBfnAeUAjj2": b } } } })) })
@@ -36,6 +38,7 @@ QtObject {
 SCENES = {
     "open": ("landed", ""), "item": ("landed", "root.open = 1"), "minted": ("landed", "root.mint()"),
     "minted-grid": ("landed", "root.mint(); root.open = -1"), "missing": ("missing", "root.mint()"),
+    "saved": ("landed", "root.mint(); root.share('save')"), "old-core": ("landed", "root.mint(); root.share('x')"),
     "waiting": ("wait", "root.mint()"), "refused": ("no", "root.mint()"), "soldout": ("sold", ""),
 }
 DRAWN = {"drawing": ("undrawn", "root.mint()"), "drawn-late": ("undrawn", "root.mint(); root.readRow(root.drawing[0])")}

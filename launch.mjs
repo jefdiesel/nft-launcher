@@ -270,7 +270,7 @@ const metadata = (s) => ({
   name: s.app, display_name: title(s), author: author(s), version: s.version, type: 'ui_qml', category: 'art',
   description: about(s) || `${s.name}: an NFT collection by ${s.by}`,
   view: 'qml/Main.qml', icon: 'src/icons/icon.png', dependencies: [], optional_dependencies: ['logos_pioneers', 'logos_pioneers_core'],
-  uses: [{ intent: 'lez.nft.mint' }],
+  uses: [{ intent: 'lez.nft.mint' }, { intent: 'somewhere.compose' }],
 });
 export function buildApp(c, d) {
   const s = c.settings;
@@ -285,7 +285,7 @@ export function buildApp(c, d) {
   }) })) };
   // JSON inside a script: these two characters end a line in older engines.
   const js = (v, space = 1) => JSON.stringify(v, null, space).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
-  tree['qml/data.mjs'] = Buffer.from(`// Made by launch.mjs from collection.json, traits.csv and launched.json.\nexport var COLLECTION = ${js({ name: s.name, description: about(s), by: s.by, type: s.type, copies: s.copies, config: d.config })}\nexport var ITEMS = ${js(items)}\nexport var PARTS = ${parts ? js(parts, 0) : 'null'}\n`);
+  tree['qml/data.mjs'] = Buffer.from(`// Made by launch.mjs from collection.json, traits.csv and launched.json.\nexport var COLLECTION = ${js({ name: s.name, description: about(s), by: s.by, type: s.type, copies: s.copies, config: d.config, link: s.page || s.repo || '' })}\nexport var ITEMS = ${js(items)}\nexport var PARTS = ${parts ? js(parts, 0) : 'null'}\n`);
   const icon = (c.icon && iconOf(c.icon)) || readFileSync(join(CODE, 'template', 'icon.png'));
   tree['src/icons/icon.png'] = icon;
   const meta = metadata(s);
@@ -418,11 +418,21 @@ async function commitOf(s) {
   if (!/^[0-9a-f]{40}\s/.test(line)) stop(`${s.repo} has no v${s.version}. Run: node launch.mjs publish`);
   return line.slice(0, 40);
 }
+// The Registry app gets the listing's file from this copy and has no Install button before it is there.
+export async function copied(sha, { every = 30, tries = 100, look = fetch, tell = say } = {}) {
+  if (!/^[0-9a-f]{64}$/.test(sha || '')) return false;
+  for (let i = 0; i < tries; i++) {
+    try { if ((await look(`https://registry.nameswallet.app/blob/${sha}`, { method: 'HEAD', signal: AbortSignal.timeout(15000) })).status === 200) return true; } catch { /* asked again below */ }
+    if (i === 0) tell('Waiting until the Registry has copied the listing\'s file from this computer. Usually 15 to 45 minutes. Keep the computer on.');
+    else if ((i * every) % 300 === 0) tell(`  Still waiting, ${(i * every) / 60} min so far…`);
+    if (i + 1 < tries) await pause(every);
+  }
+  return false;
+}
 async function list() {
   const { c, d } = ready();
   const s = c.settings;
   if (!d.config || !s.repo) stop('Publish the app first: node launch.mjs publish');
-  if (d.listed === s.version) return say(`${s.name} ${s.version} is on the Registry already.`);
   const w = wallet(s.app);
   const env = { ...w.env, LEZREG_CONFIG_DIR: join(w.dir, 'lezreg'), LEZREG_STORAGE_API: STORAGE };
   const lezreg = (args) => run(join(bin, 'lezreg'), ['--network', 'testnet', ...args], { env });
@@ -436,13 +446,16 @@ async function list() {
     try { const r = await lezreg(['show', s.app, '--json']); return JSON.parse(r.out).entries.find((e) => e.entry.registrant === account); } catch { return undefined; }
   };
   const current = (e) => e && e.entry.version === s.version;
-  const done = () => {
+  const done = async (e) => {
     d.listed = s.version; saveDone(d);
-    say(`${s.name} ${s.version} is on the Registry. It shows on https://registry.nameswallet.app/ within 15 minutes.\nKeep this computer on for the next hour, so the Registry can copy the listing's file from it.`);
+    say(`${s.name} ${s.version} is on the Registry.`);
+    say(await copied(e.entry.idl?.sha256) ? `The Registry app can install it now, for people who added your app list:\n  https://raw.githubusercontent.com/${repoOf(c)}/main/basecamp/logos-repo.json\n\nIts page: https://registry.nameswallet.app/e/${e.address}/`
+      : 'The Registry hasn\'t copied the listing\'s file yet, so its app shows no Install button. Keep this computer on and run this again later. It costs nothing.');
   };
   const old = await onChain();
-  if (current(old)) return done();
+  if (d.listed === s.version && !old) return say(`${s.name} ${s.version} is on the Registry already.`);
   const why = await storage(say);
+  if (current(old)) return done(old);
   if (why) return ask(why);
   await fund(w, old ? COST.update : COST.list, artOf(c)); // An update sets aside about 1.42 million.
   const commit = await commitOf(s);
@@ -467,7 +480,7 @@ async function list() {
   const sent = await lezreg([...args, '--yes', ...(old ? [] : ['--plan-sha256', plan[1]])]);
   if (sent.code === 0) say(sent.out.trim().split('\n').slice(-4).join('\n') + '\n');
   else say('Checking whether it arrived. This can take 5 minutes…');
-  for (let i = 0; i < 20; i++) { if (current(await onChain())) return done(); await pause(15); }
+  for (let i = 0; i < 20; i++) { const now = await onChain(); if (current(now)) return done(now); await pause(15); }
   stop(sent.code === 0 ? 'It was sent but isn\'t on the Registry yet. Run this again in a few minutes.' : `It wasn't listed:\n${tail(sent)}`);
 }
 

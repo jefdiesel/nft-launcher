@@ -3,6 +3,7 @@
 import QtQuick
 import "logic.mjs" as Logic
 import "draws.mjs" as Draws
+import "share.mjs" as Share
 import "data.mjs" as Data
 
 Item {
@@ -30,7 +31,10 @@ Item {
     property var drawing: []            // copies minted here whose piece isn't known yet
     property int looks: 0               // how often that was looked up
     property int got: -1                // the piece just minted, while it is shown
-    onOpenChanged: if (open !== got) got = -1
+    property string doing: ""           // save, x or somewhere, while that runs
+    property string shareNote: ""
+    property bool shareGood: false
+    onOpenChanged: { if (open !== got) got = -1; shareNote = "" }
     readonly property bool soldOut: minted >= 0 && minted >= collection.copies
     readonly property int edge: width < 620 ? 18 : 40
     readonly property var bridge: typeof logos !== "undefined" ? logos : null
@@ -126,6 +130,26 @@ Item {
         } catch (e) { answered(false, null, "unavailable") }
     }
     function say(text, kind) { note = text; noteKind = kind }
+    function yoursAt(row) { return drawn ? mineRows.indexOf(row) >= 0 : mine.indexOf(row + 1) >= 0 }
+    /// Download, Share on X or Share on Somewhere for the piece shown.
+    function share(how) {
+        if (doing !== "" || open < 0) return
+        var row = open, text = Share.words(items[row].name, row, collection, yoursAt(row))
+        doing = how
+        shareNote = ""
+        function told(r) { root.doing = ""; if (root.open === row) { root.shareGood = r.ok; root.shareNote = r.text } }
+        if (!bridge || !bridge.callModuleAsync) return told(Share.said(null))
+        try {
+            if (how === "save") bridge.callModuleAsync(Draws.CORE, Share.SAVE, [collection.config, String(row)], function (reply) { told(Share.said(reply, Share.saved)) }, 60000)
+            else if (how === "x") bridge.callModuleAsync(Draws.CORE, Share.X, [text], function (reply) { told(Share.said(reply, Share.opened)) }, 60000)
+            else bridge.callModuleAsync(Draws.CORE, Share.PNG, [collection.config, String(row)], function (reply) {
+                var a = Logic.answerOf(reply), png = a && a.ok === true ? Share.parts(a.png) : null
+                if (!png) return told(Share.said(a && a.ok === true ? { ok: false, state: "large", error: "This picture is too large for Somewhere. Download it and add it there." } : reply))
+                try { root.bridge.request(Share.SOMEWHERE, { version: "1", text: text, picture: png }, function (x, y, z) { told(Share.somewhere(x, y, z)) }) }
+                catch (e) { told(Share.somewhere(false, null, "unavailable")) }
+            }, 60000)
+        } catch (e) { told(Share.said(null)) }
+    }
     function step(by) {
         if (open < 0 || shown.length === 0) return
         open = shown[(Math.max(0, shown.indexOf(open)) + by + shown.length) % shown.length]
@@ -345,6 +369,20 @@ Item {
                         color: yours ? skin.good : skin.dim
                         font.family: skin.sans; font.pixelSize: skin.px(16); wrapMode: Text.Wrap
                     }
+                }
+                Column {
+                    objectName: "shareBox"
+                    visible: root.series && root.open >= 0 && root.shown.indexOf(root.open) >= 0
+                    width: parent.width
+                    spacing: 10
+                    Flow {
+                        width: parent.width
+                        spacing: 10
+                        CollectionButton { objectName: "saveButton"; look: skin; live: root.doing === ""; label: root.doing === "save" ? "Saving…" : "Download"; onChosen: root.share("save") }
+                        CollectionButton { objectName: "xButton"; look: skin; live: root.doing === ""; label: root.doing === "x" ? "Opening…" : "Share on X"; onChosen: root.share("x") }
+                        CollectionButton { objectName: "somewhereButton"; look: skin; live: root.doing === ""; label: root.doing === "somewhere" ? "Opening…" : "Share on Somewhere"; onChosen: root.share("somewhere") }
+                    }
+                    Text { objectName: "shareNote"; visible: text !== ""; width: parent.width; textFormat: Text.PlainText; text: root.shareNote; color: root.shareGood ? skin.good : skin.ink; font.family: skin.sans; font.pixelSize: skin.px(16); wrapMode: Text.Wrap }
                 }
                 Traits { width: parent.width; item: page.it }
             }

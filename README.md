@@ -74,6 +74,7 @@ Your app shows the collection, what is claimed, and each picture with its traits
 ## Good to know
 
 - **The app's icon** is the first picture. For another one of yours, press **Use as app icon** beside it on the setup page, or add `"icon": 254` (the copy's number) to `collection.json`. For a picture that isn't in the collection, put it at `art/icon.png`. It can change later, with a new `version`.
+- **Download and share.** On a claimed picture the app has Download, Share on X and Share on Somewhere. They need Logos Pioneers 0.12.1 or newer. Posts link to your GitHub page, or to the address in `"page"` in `collection.json`.
 - **Only a sample?** Add `"sample": true` to `collection.json` before `publish`: the app, its page and its listing then say so.
 - **Fixed for good:** the name, description, type, number of copies, pictures and traits can't change after `create`. To change the app itself, raise `version` in `collection.json`, then build, publish and list again.
 - **Free and open to anyone.** Prices, allowlists and a limit for each wallet aren't possible yet. One person, or a bot, can claim many copies.
@@ -85,7 +86,7 @@ Your app shows the collection, what is claimed, and each picture with its traits
 - **Your app isn't signed.** Basecamp tells people that nobody vouches for it when they first mint. Signing isn't part of the launcher yet.
 - **Your launch wallet** is in `~/.nft-launcher/wallets/`, never in this folder. If you list the app from your own computer, it signs that listing, so keep a copy of that folder somewhere safe.
 - **Only the collection goes on GitHub:** its settings, traits, pictures and the launcher. `publish` names any other file it finds and leaves it out.
-- **Listing** starts a Logos Storage node on your computer, which holds the listing's file. Keep the computer on for an hour afterwards, so the Registry can copy it. If the node can't start or join its network, `list` gives you a link to the Registry's form and what to fill in. A person approves each request.
+- **Listing** starts a Logos Storage node on your computer, which holds the listing's file. `list` then waits, usually 15 to 45 minutes, until the Registry has copied it: only then does the Registry app show an Install button. Keep the computer on until it says so. If the node can't start or join its network, `list` gives you a link to the Registry's form and what to fill in. A person approves each request.
 - **What it downloads:** the wallet helper from Logos Pioneers, RISC Zero's prover, the Registry's `lezreg` and a Logos Storage node, each checked against a fixed SHA-256. The storage node starts when you list and keeps running, so others can read your listing.
 
 ## Working on the launcher

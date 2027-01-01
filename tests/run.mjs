@@ -17,10 +17,11 @@ import { deflateRawSync, deflateSync } from 'node:zlib';
 import { hashes, pack, readTree, sha256, tar } from '../lib/lgx.mjs';
 import * as L from '../template/qml/logic.mjs';
 import * as D from '../template/qml/draws.mjs';
+import * as Sh from '../template/qml/share.mjs';
 import * as V6 from '../lib/v6.mjs';
 import { NET, mintOf } from '../lib/chain.mjs';
 import { deal, randomness, roundOf } from './draw.mjs';
-import { about, answer, buildApp, formLink, readme, title } from '../launch.mjs';
+import { about, answer, buildApp, copied, formLink, readme, title } from '../launch.mjs';
 import { nodesIn, unzip } from '../lib/storage.mjs';
 import { handler } from '../setup/server.mjs';
 import { example, lantern } from './example.mjs';
@@ -130,6 +131,25 @@ test('the app shows what is claimed and nothing else, newest first', () => {
   assert.deepEqual(L.shownPieces([], 2, false, [], 4), [1, 0]);             // a series goes out in order
   assert.deepEqual(L.shownPieces([], 2, false, [1], 4), [1, 0]);
   assert.deepEqual(L.shownPieces([], -1, false, [], 4), []); assert.deepEqual(L.shownPieces([], 9, false, [], 2), [1, 0]);
+});
+test('download and share: what is said, and what comes back', () => {
+  const c = { copies: 1111, link: 'https://example.com/a' };
+  assert.equal(Sh.words('Skulls #940', 939, c, true), 'I got Skulls #940 of 1,111, on Logos. https://example.com/a');
+  assert.equal(Sh.words('Skulls #940', 939, { copies: 1111, link: '' }, false), 'Skulls #940 of 1,111, on Logos.');
+  assert.equal(Sh.words('Bone King', 939, c, true), 'I got Bone King, 940 of 1,111, on Logos. https://example.com/a');
+  assert.ok(Sh.words('x'.repeat(48), 0, { copies: 11111, link: 'https://' + 'a'.repeat(99) + '.com/' + 'b'.repeat(28) }, true).length <= 400);
+  assert.deepEqual(Sh.said({ ok: true, file: 'skulls-940.png' }, Sh.saved), { ok: true, text: 'In your Downloads folder: skulls-940.png' });
+  assert.equal(Sh.said({ ok: false, state: 'drawing', error: 'It is being drawn.' }).text, 'It is being drawn.');
+  for (const none of [undefined, null, '', 'x', { ok: false }, { error: 'no such method' }]) assert.match(Sh.said(none).text, /0\.12\.1 or newer/);   // an older Logos Pioneers
+  const png = 'A'.repeat(130000), cut = Sh.parts(png);
+  assert.equal(cut.length, 3); assert.equal(cut.join(''), png); assert.ok(cut.every((p) => p.length <= 60000));
+  for (const bad of ['', null, 5, 'A'.repeat(409604)]) assert.equal(Sh.parts(bad), null);
+  assert.equal(Sh.parts('A'.repeat(409600)).length, 7);
+  assert.match(Sh.somewhere({ ok: true, data: {} }).text, /is open.*share again/); assert.match(Sh.somewhere(false, null, 'unavailable').text, /newest Somewhere/);
+  assert.match(Sh.somewhere({ ok: false, error: 'cancelled' }).text, /Cancelled/); assert.match(Sh.somewhere({ ok: false, error: 'timeout' }).text, /Look there/); assert.match(Sh.somewhere({ ok: false, error: 'bad_request' }).text, /Nothing was shared/);
+  const app = buildApp(C.load(made('series', undefined, { page: 'https://example.com/lamps' })), { config: 'x' });
+  assert.match(app.tree['qml/data.mjs'].toString(), /"link": "https:\/\/example.com\/lamps"/); assert.match(app.tree['metadata.json'].toString(), /somewhere\.compose/);
+  for (const page of ['http://example.com', 'https://x', 'javascript:alert(1)', 'https://example.com/a b', 'https://example.com/"']) assert.match(C.load(made('series', undefined, { page })).problems.join(), /"page" is the address/);
 });
 test('generative is made with mint v6, and nothing is sent while that is missing', () => {
   for (const t of ['series', 'editions']) assert.deepEqual([mintOf(t).id, mintOf(t).init, mintOf(t).ready], [NET.mint, 'collection-init', true]);
@@ -391,6 +411,13 @@ test('the storage node: its zip is read, and only real addresses are used', () =
   const good = 'spr:' + 'Ab-_9'.repeat(20);
   assert.deepEqual(nodesIn([{ spr: good }, { spr: '--nat=x' }, { spr: good + ' --x' }, null, {}]), [good]);
   assert.deepEqual(nodesIn({ error: 1 }), []);
+});
+test('a listing is done when the Registry has its file', async () => {
+  const sha = 'a'.repeat(64), said = []; let n = 0;
+  const look = (codes) => async (url) => { assert.ok(url.endsWith('/blob/' + sha)); const c = codes[n++]; if (!c) throw new Error('offline'); return { status: c }; };
+  assert.equal(await copied(sha, { every: 0, look: look([404, 0, 200]), tell: (t) => said.push(t) }), true); assert.equal(n, 3); assert.match(said[0], /Keep the computer on/);
+  n = 0; assert.equal(await copied(sha, { every: 0, tries: 2, look: look([404, 404, 200]), tell: () => {} }), false); assert.equal(n, 2);
+  assert.equal(await copied('../x', { look: () => assert.fail('asked') }), false);
 });
 test('the Registry form link carries the app, whatever is in its name', () => {
   const u = new URL(formLink({ name: 'Cats & Dogs #1', app: 'cats_dogs', version: '1.0.0', repo: 'https://github.com/me/cats-dogs' }));
